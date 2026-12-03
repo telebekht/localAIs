@@ -9,11 +9,15 @@
 # На МРТ она пропускает часть находок и может назвать то, чего на снимке нет.
 # Диагноз и лечение по её ответу не назначают.
 #
-# Запуск из PowerShell одной строкой. В PowerShell имя curl — это Invoke-WebRequest,
-# поэтому здесь вызывается curl.exe.
-# Invoke-WebRequest -Uri "https://raw.githubusercontent.com/telebekht/localAIs/master/scripts/install-medgemma.ps1" -OutFile "$env:USERPROFILE\install-medgemma.ps1"; powershell.exe -NoExit -ExecutionPolicy Bypass -File "$env:USERPROFILE\install-medgemma.ps1"
+# Windows по умолчанию запрещает файлы .ps1: «выполнение сценариев отключено».
+# Двойной щелчок по файлу и команда .\install-medgemma.ps1 из-за этого не работают.
+# Политику системы менять не нужно. Вставьте в PowerShell эту строку целиком:
+# Invoke-WebRequest -Uri "https://raw.githubusercontent.com/telebekht/localAIs/master/scripts/install-medgemma.ps1" -OutFile "$env:USERPROFILE\install-medgemma.ps1"; & ([scriptblock]::Create((Get-Content -LiteralPath "$env:USERPROFILE\install-medgemma.ps1" -Raw)))
 #
-# Другой диск: powershell.exe -ExecutionPolicy Bypass -File .\install-medgemma.ps1 -Root "E:\AI"
+# Другой диск, в том же окне PowerShell после строки выше:
+# & ([scriptblock]::Create((Get-Content -LiteralPath "$env:USERPROFILE\install-medgemma.ps1" -Raw))) -Root "E:\AI"
+#
+# Внутри скрипта скачивание идёт через curl.exe: в PowerShell имя curl — это Invoke-WebRequest.
 param(
     [string]$Root = "D:\AI"
 )
@@ -206,7 +210,8 @@ Write-Host "KEY: $KeyFile"
 $shell = New-Object -ComObject WScript.Shell
 $lnk = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "MedGemma.lnk"))
 $lnk.TargetPath = "powershell.exe"
-$lnk.Arguments = "-NoExit -ExecutionPolicy Bypass -File `"$Launcher`""
+# Не -File: на компьютере с запретом сценариев ярлык тоже бы не открылся.
+$lnk.Arguments = "-NoExit -NoProfile -ExecutionPolicy Bypass -Command `"& ([scriptblock]::Create((Get-Content -LiteralPath '$Launcher' -Raw)))`""
 $lnk.WorkingDirectory = $Root
 $lnk.Save()
 

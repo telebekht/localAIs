@@ -13,3 +13,9 @@
 BioMistral — **только для исследований**, не для клинической практики (см. disclaimer в чек-листе).
 
 MedGemma ставится скриптом и читает бланки и снимки только как черновик перед врачом. Диагноз по её ответу не ставят.
+
+Файл `.ps1` нельзя запускать двойным щелчком: Windows пишет, что выполнение сценариев отключено. Вставьте в PowerShell одну строку, политику менять не нужно:
+
+```powershell
+Invoke-WebRequest -Uri "https://raw.githubusercontent.com/telebekht/localAIs/master/scripts/install-medgemma.ps1" -OutFile "$env:USERPROFILE\install-medgemma.ps1"; & ([scriptblock]::Create((Get-Content -LiteralPath "$env:USERPROFILE\install-medgemma.ps1" -Raw)))
+```
