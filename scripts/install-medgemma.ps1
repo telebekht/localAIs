@@ -49,8 +49,43 @@ function Get-CurlFile {
     }
     $part = "$Dest.part"
     Write-Host "Скачивание: $Url"
-    & curl.exe -fL --retry 3 --retry-delay 2 -o $part $Url
+    & curl.exe -fL --retry 3 --retry-delay 2 -A "localAIs-installer" -o $part $Url
     if ($LASTEXITCODE -ne 0) { throw "Не скачалось: $Url" }
+    Move-Item -LiteralPath $part -Destination $Dest -Force
+}
+
+# Страница github.com/.../releases/download/ на части сетей отвечает 404,
+# хотя api.github.com тот же файл отдаёт. Сначала качаем через API.
+function Save-GithubAsset {
+    param($Asset, [string]$Dest, [int64]$MinBytes)
+    if (Test-Path -LiteralPath $Dest) {
+        if ((Get-Item -LiteralPath $Dest).Length -ge $MinBytes) {
+            Write-Host "Уже есть: $Dest"
+            return
+        }
+        Remove-Item -LiteralPath $Dest -Force
+    }
+    $part = "$Dest.part"
+    $attempts = @(
+        @{ Url = $Asset.url; Accept = "application/octet-stream" },
+        @{ Url = $Asset.browser_download_url; Accept = "" }
+    )
+    $saved = $false
+    foreach ($attempt in $attempts) {
+        if (-not $attempt.Url) { continue }
+        if (Test-Path -LiteralPath $part) { Remove-Item -LiteralPath $part -Force }
+        Write-Host "Скачивание: $($attempt.Url)"
+        $curlArgs = @("-fL", "--retry", "3", "--retry-delay", "2", "-A", "localAIs-installer", "-o", $part)
+        if ($attempt.Accept) { $curlArgs += @("-H", "Accept: $($attempt.Accept)") }
+        $curlArgs += $attempt.Url
+        & curl.exe @curlArgs
+        if ($LASTEXITCODE -eq 0 -and (Test-Path -LiteralPath $part) -and ((Get-Item -LiteralPath $part).Length -ge $MinBytes)) {
+            $saved = $true
+            break
+        }
+        Write-Host "Эта ссылка не открылась."
+    }
+    if (-not $saved) { throw "Не скачалось: $($Asset.name)" }
     Move-Item -LiteralPath $part -Destination $Dest -Force
 }
 
@@ -80,17 +115,22 @@ if (-not (Test-Path -LiteralPath $Server)) {
         Write-Host "nvidia-smi не найден. Беру сборку CUDA 12.4."
     }
     Write-Host "Скачиваю llama.cpp Windows CUDA $cudaTag"
-    $release = & curl.exe -fsSL "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=5"
+    $releaseJson = & curl.exe -fsSL -A "localAIs-installer" "https://api.github.com/repos/ggml-org/llama.cpp/releases?per_page=5"
     if ($LASTEXITCODE -ne 0) { throw "Не открылся список релизов llama.cpp." }
-    $binPattern = 'https://github.com/ggml-org/llama.cpp/releases/download/[^\s"]+/llama-[^\s"]+-bin-win-cuda-' + $cudaTag + '-x64.zip'
-    $rtPattern = 'https://github.com/ggml-org/llama.cpp/releases/download/[^\s"]+/cudart-llama-bin-win-cuda-' + $cudaTag + '-x64.zip'
-    $binUrl = [regex]::Match($release, $binPattern).Value
-    $rtUrl = [regex]::Match($release, $rtPattern).Value
-    if (-not $binUrl -or -not $rtUrl) { throw "Не найден архив llama.cpp CUDA $cudaTag." }
+    $binAsset = $null
+    $rtAsset = $null
+    foreach ($rel in @($releaseJson | ConvertFrom-Json)) {
+        foreach ($asset in @($rel.assets)) {
+            if (-not $binAsset -and $asset.name -like "llama-*-bin-win-cuda-$cudaTag-x64.zip") { $binAsset = $asset }
+            if (-not $rtAsset -and $asset.name -eq "cudart-llama-bin-win-cuda-$cudaTag-x64.zip") { $rtAsset = $asset }
+        }
+        if ($binAsset -and $rtAsset) { break }
+    }
+    if (-not $binAsset -or -not $rtAsset) { throw "Не найден архив llama.cpp CUDA $cudaTag." }
     $binZip = Join-Path $BinDir "llama-cuda.zip"
     $rtZip = Join-Path $BinDir "cudart-cuda.zip"
-    Get-CurlFile $binUrl $binZip 1000000
-    Get-CurlFile $rtUrl $rtZip 1000000
+    Save-GithubAsset $binAsset $binZip 1000000
+    Save-GithubAsset $rtAsset $rtZip 1000000
     & tar.exe -xf $binZip -C $BinDir
     & tar.exe -xf $rtZip -C $BinDir
     $found = Get-ChildItem -LiteralPath $BinDir -Recurse -Filter "llama-server.exe" | Select-Object -First 1
