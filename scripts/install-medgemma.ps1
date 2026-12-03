@@ -246,13 +246,27 @@ Write-Host "KEY: $KeyFile"
 & "$Server" --jinja --chat-template-file "$Template" --model "$ModelPath" --mmproj "$MmprojPath" --host 0.0.0.0 --port $Port --api-key-file "$KeyFile" --alias "medgemma-1.5-4b" --ctx-size $Ctx --n-gpu-layers 99 --parallel 1 --threads $Threads --temp 0.2 --top-p 0.9 --repeat-penalty 1.05
 "@ | Set-Content -LiteralPath $Launcher -Encoding UTF8
 
-# Ярлык на рабочем столе запускает тот же файл после перезагрузки.
+# Двойной щелчок по .ps1 система блокирует. .cmd такого запрета не имеет:
+# он сам вызывает PowerShell с Bypass и после старта открывает страницу.
+$CmdLauncher = Join-Path $Scripts "Start-MedGemma.cmd"
+$powershellExe = Join-Path $env:SystemRoot "System32\WindowsPowerShell\v1.0\powershell.exe"
+$cmdText = @"
+@echo off
+title MedGemma
+cd /d "$Root"
+start "" "$powershellExe" -NoProfile -WindowStyle Hidden -Command "Start-Sleep -Seconds 6; Start-Process 'http://127.0.0.1:$Port'"
+"$powershellExe" -NoExit -NoProfile -ExecutionPolicy Bypass -File "$Launcher"
+"@
+# Без BOM: cmd.exe воспринимает метку UTF-8 как символы в первой строке и не запускается.
+[System.IO.File]::WriteAllText($CmdLauncher, (($cmdText -replace "`r`n", "`n") -replace "`n", "`r`n"), $utf8)
+
 $shell = New-Object -ComObject WScript.Shell
 $lnk = $shell.CreateShortcut((Join-Path ([Environment]::GetFolderPath("Desktop")) "MedGemma.lnk"))
-$lnk.TargetPath = "powershell.exe"
-# Не -File: на компьютере с запретом сценариев ярлык тоже бы не открылся.
-$lnk.Arguments = "-NoExit -NoProfile -ExecutionPolicy Bypass -Command `"& ([scriptblock]::Create((Get-Content -LiteralPath '$Launcher' -Raw)))`""
+$lnk.TargetPath = $CmdLauncher
 $lnk.WorkingDirectory = $Root
+$lnk.WindowStyle = 1
+$lnk.Description = "MedGemma: сервер и страница в браузере"
+$lnk.IconLocation = "$powershellExe,0"
 $lnk.Save()
 
 # 0.0.0.0 слушает домашнюю сеть. Правило пускает только LocalSubnet, не весь интернет.
@@ -267,6 +281,7 @@ try {
 }
 
 Write-Host ""
+Write-Host "Ярлык: рабочий стол, MedGemma"
 Write-Host "Ключ: $KeyFile"
 Write-Host (Get-Content -LiteralPath $KeyFile -Raw)
 Write-Host "Веб: http://127.0.0.1:$Port"
