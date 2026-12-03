@@ -223,7 +223,7 @@ $templateText = @'
 {%- endfor -%}
 {%- if add_generation_prompt -%}
     {{ '<start_of_turn>model
-' }}
+Отвечаю по-русски. ' }}
 {%- endif -%}
 '@
 # Без метки BOM: парсер шаблона llama.cpp спотыкается о первые три байта UTF-8.
